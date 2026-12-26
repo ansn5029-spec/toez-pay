@@ -5,7 +5,7 @@ services:
   - type: web
     name: toez-payroll
     runtime: python
-    plan: free
+    plan: starter
     buildCommand: pip install -r requirements.txt
     startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 30
     healthCheckPath: /healthz
@@ -13,10 +13,10 @@ services:
       # 사장님 화면(/owner) PIN. 배포 화면에서 직접 입력한다. (비워 두면 기본값 0000 + 경고 배너)
       - key: OWNER_PIN
         sync: false
-      # ↓ Starter + Persistent Disk 로 올릴 때 주석을 풀고 쓴다 (가이드 7장 참고)
-      # - key: DB_PATH
-      #   value: /var/data/toez_payroll.db
-    # disk:
-    #   name: toez-payroll-data
-    #   mountPath: /var/data
-    #   sizeGB: 1
+      # Starter + Persistent Disk (월 $7.25) 영구 보관 설정
+      - key: DB_PATH
+        value: /var/data/toez_payroll.db
+    disk:
+      name: toez-payroll-data
+      mountPath: /var/data
+      sizeGB: 1
