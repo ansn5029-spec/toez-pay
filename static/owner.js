@@ -411,6 +411,8 @@
     var data = state.data;
     if (!data) return;
     $("slipsTitle").textContent = data.month_ko + " 월별 급여명세서";
+    var xlsBtn = $("exportExcelBtn");
+    if (xlsBtn) xlsBtn.href = "/api/owner/export.xlsx?month=" + encodeURIComponent(data.month);
     var sb = $("slipsStatus");
     if (data.final.approved) {
       sb.className = "badge b-ok";

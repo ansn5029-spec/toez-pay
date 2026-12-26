@@ -19,6 +19,7 @@ import calendar
 import hmac
 import math
 import mimetypes
+import io
 import os
 import re
 import secrets
@@ -30,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 from functools import wraps
 from pathlib import Path
 
-from flask import Flask, g, jsonify, render_template, request, session
+from flask import Flask, g, jsonify, render_template, request, send_file, session
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -789,6 +790,149 @@ def owner_payslip(worker_id: int):
     finally:
         conn.close()
     return api_ok(payslip=slip)
+
+
+@app.get("/api/owner/export.xlsx")
+@require_owner
+def owner_export_xlsx():
+    month = request.args.get("month") or DEFAULT_MONTH
+    if not valid_month(month):
+        return api_error("invalid_month", "월은 YYYY-MM 형식이어야 해요.", 400)
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    conn = get_db()
+    try:
+        state = build_state(conn, month)
+    finally:
+        conn.close()
+
+    wb = Workbook()
+    head_fill = PatternFill(fill_type="solid", fgColor="111214")
+    head_font = Font(color="FFFFFF", bold=True)
+    sub_fill = PatternFill(fill_type="solid", fgColor="F2F3F5")
+    bold_font = Font(bold=True)
+    center = Alignment(horizontal="center", vertical="center")
+    right = Alignment(horizontal="right", vertical="center")
+    left = Alignment(horizontal="left", vertical="center")
+
+    # 시트 1: 월별 요약
+    ws1 = wb.active
+    ws1.title = "월별 요약"
+    ws1.append([f"카페 토오즈(TOEZ) {state['month_ko']} 급여 정산 요약"])
+    ws1["A1"].font = Font(size=14, bold=True)
+    ws1.append([
+        "성명", "적용 시급(원)", "근무 일수", "총 근무시간(h)",
+        "기본급(원)", "주휴수당(원)", "세전 합계(원)",
+        "공제 구분", "공제액(원)", "실수령액(원)", "최종 승인",
+    ])
+    for col in range(1, 12):
+        cell = ws1.cell(row=2, column=col)
+        cell.fill = head_fill
+        cell.font = head_font
+        cell.alignment = center
+
+    final_info = state["final"]
+    status_txt = f"승인({final_info['final_at'][:10]})" if final_info["approved"] and final_info["final_at"] else "미확정"
+    for st in state["staff"]:
+        ws1.append([
+            st["name"],
+            st["wage"] if st["wage"] else 0,
+            st["count"],
+            st["hours"],
+            st["base"],
+            st["weekly"],
+            st["gross"],
+            st["deduct_label"],
+            st["deduct_amount"],
+            st["net"],
+            status_txt,
+        ])
+
+    sum_row = ws1.max_row + 1
+    ws1.append([
+        "합계", "",
+        sum(st["count"] for st in state["staff"]),
+        state["summary"]["hours"],
+        sum(st["base"] for st in state["staff"]),
+        state["summary"]["weekly"],
+        state["summary"]["gross"],
+        "",
+        state["summary"]["deduct"],
+        state["summary"]["net"],
+        "",
+    ])
+    for col in range(1, 12):
+        c = ws1.cell(row=sum_row, column=col)
+        c.fill = sub_fill
+        c.font = bold_font
+
+    for r in range(3, sum_row + 1):
+        for col in (2, 5, 6, 7, 9, 10):
+            ws1.cell(row=r, column=col).number_format = "#,##0"
+            ws1.cell(row=r, column=col).alignment = right
+        ws1.cell(row=r, column=4).number_format = "0.##"
+        ws1.cell(row=r, column=3).alignment = center
+        ws1.cell(row=r, column=11).alignment = center
+
+    widths1 = [12, 14, 10, 14, 14, 14, 14, 16, 13, 15, 16]
+    for i, w in enumerate(widths1, 1):
+        ws1.column_dimensions[chr(64 + i)].width = w
+    ws1.freeze_panes = "A3"
+
+    # 시트 2: 일자별 상세
+    ws2 = wb.create_sheet("일자별 상세")
+    ws2.append([
+        "성명", "근무일", "요일", "출근", "퇴근",
+        "근무시간(h)", "적용 시급(원)", "기본급(원)",
+        "주휴 적용", "주휴수당(원)", "합계(원)",
+    ])
+    for col in range(1, 12):
+        cell = ws2.cell(row=1, column=col)
+        cell.fill = head_fill
+        cell.font = head_font
+        cell.alignment = center
+
+    wage_map = {st["id"]: (st["wage"] or 0) for st in state["staff"]}
+    for r in state["approved"]:
+        ws2.append([
+            r["name"],
+            r["date"],
+            r["dow"],
+            r["start"],
+            r["end"],
+            r["hours"],
+            wage_map.get(r["worker_id"], 0),
+            r["base"],
+            "적용" if r["weekly_applied"] else "-",
+            r["weekly"],
+            r["total"],
+        ])
+
+    for row_idx in range(2, ws2.max_row + 1):
+        ws2.cell(row=row_idx, column=1).alignment = left
+        for col in (2, 3, 4, 5, 9):
+            ws2.cell(row=row_idx, column=col).alignment = center
+        ws2.cell(row=row_idx, column=6).number_format = "0.##"
+        for col in (7, 8, 10, 11):
+            ws2.cell(row=row_idx, column=col).number_format = "#,##0"
+            ws2.cell(row=row_idx, column=col).alignment = right
+
+    widths2 = [12, 13, 7, 9, 9, 13, 14, 14, 11, 13, 14]
+    for i, w in enumerate(widths2, 1):
+        ws2.column_dimensions[chr(64 + i)].width = w
+    ws2.freeze_panes = "A2"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(
+        buf,
+        as_attachment=True,
+        download_name=f"toez_payroll_{month}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 def _validate_wage_or_error(raw):
