@@ -1,0 +1,22 @@
+# Render Blueprint (New + → Blueprint 로 이 저장소를 고르면 아래 설정이 자동으로 채워진다)
+# 무료 플랜은 영구 디스크를 붙일 수 없어서 재시작·재배포 때 SQLite(급여 기록)가 지워질 수 있다.
+# 실제 급여 기록을 영구 보관하려면 Starter + Persistent Disk 로 올린다 (자세한 설정은 toez-payroll-guide.md 참고).
+services:
+  - type: web
+    name: toez-payroll
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 30
+    healthCheckPath: /healthz
+    envVars:
+      # 사장님 화면(/owner) PIN. 배포 화면에서 직접 입력한다. (비워 두면 기본값 0000 + 경고 배너)
+      - key: OWNER_PIN
+        sync: false
+      # ↓ Starter + Persistent Disk 로 올릴 때 주석을 풀고 쓴다 (가이드 7장 참고)
+      # - key: DB_PATH
+      #   value: /var/data/toez_payroll.db
+    # disk:
+    #   name: toez-payroll-data
+    #   mountPath: /var/data
+    #   sizeGB: 1

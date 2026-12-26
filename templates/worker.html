@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F6F7F9">
+<meta name="robots" content="noindex, nofollow">
+<title>토오즈 급여명세서</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1 class="brand">토오즈 급여명세서</h1>
+      <div class="brand-sub">공휴일 없음 · 기본 시급 {{ "{:,}".format(min_wage) }}원 (2027 최저)</div>
+    </div>
+    <div class="month-nav hidden" id="monthNav" aria-label="월 선택">
+      <button class="month-btn" id="prevMonth" type="button" aria-label="이전 달">‹</button>
+      <span class="month-label" id="monthLabel">{{ default_month.replace("-", ".") }}</span>
+      <button class="month-btn" id="nextMonth" type="button" aria-label="다음 달">›</button>
+    </div>
+  </header>
+
+  <!-- ==================== 로그인 (이름 + 4자리 PIN) ==================== -->
+  <section id="loginView" class="card">
+    <div class="card-head">
+      <h2 class="card-title">근무자 로그인</h2>
+      <span class="card-note">이름 + 4자리 PIN</span>
+    </div>
+    <form id="loginForm" class="form-grid" novalidate autocomplete="off">
+      <div class="field full">
+        <label for="loginName">이름</label>
+        <input type="text" id="loginName" placeholder="예: 민지" maxlength="20" autocomplete="name" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="field full">
+        <label for="loginPin">4자리 PIN</label>
+        <input type="password" id="loginPin" placeholder="••••" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off">
+      </div>
+      <div class="field full">
+        <button type="submit" class="btn btn-key">입장하기</button>
+      </div>
+    </form>
+    <div class="banner bad hidden" id="loginError" role="alert"></div>
+    <div class="helper">처음이면 이름과 새 4자리 PIN을 입력하면 바로 등록돼요.<br>PIN을 잊었다면 사장님께 말해서 초기화를 받아 주세요.</div>
+  </section>
+
+  <!-- ==================== 근무자 화면 ==================== -->
+  <section id="workerView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+    <div class="card user-bar">
+      <div>
+        <div class="who-name" id="whoName">근무자</div>
+        <div class="who-sub">내 근무 기록 · 내 급여명세서만 보여요</div>
+      </div>
+      <button type="button" class="btn btn-soft btn-sm" id="logoutBtn">로그아웃</button>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">근무 기록 입력</h2>
+        <span class="card-note">제출 후 사장님 승인</span>
+      </div>
+      <form id="shiftForm" class="form-grid" novalidate>
+        <div class="field full">
+          <label for="inDate">근무 날짜 · 요일 (직접 선택)</label>
+          <div class="date-wrap">
+            <input type="date" id="inDate" value="2027-01-01">
+            <span class="dow-pill" id="inDow">금요일</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="inStart">출근 (30분 단위)</label>
+          <select id="inStart"></select>
+        </div>
+        <div class="field">
+          <label for="inEnd">퇴근 (30분 단위)</label>
+          <select id="inEnd"></select>
+        </div>
+        <div class="field full">
+          <div class="preview-bar">
+            <span>근무시간</span>
+            <strong id="previewHours">5.5시간</strong>
+          </div>
+        </div>
+        <div class="field full">
+          <button type="submit" class="btn btn-key">근무 기록 제출하기</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">내 근무 기록</h2>
+        <span class="card-note" id="shiftCountNote">0건</span>
+      </div>
+      <div class="list" id="myShiftList"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">급여명세서</h2>
+        <span id="finalBadge" class="badge b-neutral">최종 승인 대기</span>
+      </div>
+      <div id="payslipBox"></div>
+    </div>
+  </section>
+
+  <footer class="footer-links">
+    <span class="card-note">카페 토오즈(TOEZ)</span>
+    <a class="text-link" href="/owner">사장님 화면</a>
+  </footer>
+</div>
+
+<!-- 급여명세서 모달 (최종 승인된 달에만 열림) -->
+<div class="overlay" id="slipOverlay" role="dialog" aria-modal="true" aria-labelledby="slipModalHeading">
+  <div class="sheet">
+    <div class="card-head">
+      <h3 class="card-title" id="slipModalHeading">급여명세서</h3>
+      <button type="button" class="btn btn-soft btn-sm" id="closeSlipBtn">닫기</button>
+    </div>
+    <div id="slipModalDoc"></div>
+    <div id="slipCopyWrap" class="copy-wrap hidden">
+      <label class="card-note" for="slipCopyArea">길게 눌러 전체 복사 (또는 한 번 탭해서 전체 선택)</label>
+      <textarea id="slipCopyArea" class="copy-area" readonly rows="8"></textarea>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/static/common.js"></script>
+<script src="/static/worker.js"></script>
+</body>
+</html>

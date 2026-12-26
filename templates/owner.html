@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#F6F7F9">
+<meta name="robots" content="noindex, nofollow">
+<title>토오즈 급여명세서 · 사장님</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top no-print">
+    <div>
+      <h1 class="brand">토오즈 급여명세서</h1>
+      <div class="brand-sub">사장님 화면 · 공휴일 없음 · 기본 시급 {{ "{:,}".format(min_wage) }}원 (2027 최저)</div>
+    </div>
+    <div class="month-nav hidden" id="monthNav" aria-label="월 선택">
+      <button class="month-btn" id="prevMonth" type="button" aria-label="이전 달">‹</button>
+      <span class="month-label" id="monthLabel">{{ default_month.replace("-", ".") }}</span>
+      <button class="month-btn" id="nextMonth" type="button" aria-label="다음 달">›</button>
+    </div>
+  </header>
+
+  {% if default_pin_warning %}
+  <div class="banner warn no-print">⚠️ 사장님 PIN이 기본값 <strong>{{ default_pin }}</strong> 이에요. 배포 전에 호스팅 환경변수 <strong>OWNER_PIN</strong> 을 원하는 숫자로 바꿔 주세요.</div>
+  {% endif %}
+
+  <!-- ==================== 사장님 PIN 로그인 ==================== -->
+  <section id="loginView" class="card no-print">
+    <div class="card-head">
+      <h2 class="card-title">사장님 로그인</h2>
+      <span class="card-note">OWNER_PIN</span>
+    </div>
+    <form id="loginForm" class="form-grid" novalidate autocomplete="off">
+      <div class="field full">
+        <label for="ownerPin">사장님 PIN</label>
+        <input type="password" id="ownerPin" placeholder="PIN 입력" inputmode="numeric" maxlength="64" autocomplete="off">
+      </div>
+      <div class="field full">
+        <button type="submit" class="btn btn-key">사장님 화면 열기</button>
+      </div>
+    </form>
+    <div class="banner bad hidden" id="loginError" role="alert"></div>
+    <div class="helper">사장님 PIN은 서버 환경변수 <strong>OWNER_PIN</strong> 에서 읽어요. 근무자({이름 + 4자리 PIN})는 첫 화면(/)에서 들어와요.</div>
+  </section>
+
+  <!-- ==================== 사장님 화면 ==================== -->
+  <section id="ownerView" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+    <div class="subseg no-print" role="tablist">
+      <button type="button" id="subManage" class="active" role="tab">근무 · 승인</button>
+      <button type="button" id="subSlips" role="tab">월별 급여명세서</button>
+    </div>
+
+    <!-- 사장님 서브탭 1: 근무 · 승인 -->
+    <div id="manageWrap" class="no-print" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title" id="summaryTitle">2027년 1월 급여 요약</h2>
+          <span id="finalBadge" class="badge b-neutral">미확정</span>
+        </div>
+        <div class="hero-num"><span id="heroTotal">0</span><span class="hero-unit">원</span></div>
+        <div class="stat-row">
+          <div class="stat">
+            <div class="stat-label">총 근무시간</div>
+            <div class="stat-val" id="statHours">0h</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">주휴수당 합계</div>
+            <div class="stat-val" id="statWeekly">0원</div>
+          </div>
+          <div class="stat">
+            <div class="stat-label">공제 합계</div>
+            <div class="stat-val" id="statDeduct">0원</div>
+          </div>
+        </div>
+        <div id="finalActionBox"></div>
+      </div>
+
+      <!-- 승인 대기 -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">승인 대기 근무</h2>
+          <span class="card-note" id="pendingCountNote">0건</span>
+        </div>
+        <div class="list" id="pendingList"></div>
+      </div>
+
+      <!-- 직원별 시급 · 공제 · 요약 -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">직원별 시급 · 공제 · 요약</h2>
+          <button type="button" class="btn btn-soft btn-sm" id="addStaffBtn">+ 직원 등록</button>
+        </div>
+        <div class="helper">직원을 눌러 <strong>첫 시급</strong>을 입력하세요. <strong>2.2% 공제</strong> · <strong>4대보험(약 9.4%)</strong>은 한 달에 하나만 체크돼요.</div>
+        <div class="list" id="staffList"></div>
+      </div>
+
+      <!-- 승인된 근무: 4시간 초과 비고란 주휴수당 체크 -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">승인된 근무 · 주휴수당 체크</h2>
+          <span class="card-note">4시간 초과 시 비고 체크</span>
+        </div>
+        <div class="helper">4시간 초과 근무에만 <strong>비고 체크칸</strong>이 떠요. 체크하면 <strong>근무시간 × 20% × 시급</strong>을 주휴수당으로 더해요. 근무자 화면에는 안 보이고 <strong>급여명세서</strong>에만 반영돼요. (참고: 법정 주휴수당은 주 15시간 이상 개근 기준)</div>
+        <div class="list" id="approvedList"></div>
+      </div>
+
+      <div class="footer-links">
+        <span class="card-note">카페 토오즈(TOEZ)</span>
+        <button type="button" class="text-btn" id="ownerLogoutBtn">사장님 로그아웃</button>
+      </div>
+    </div>
+
+    <!-- 사장님 서브탭 2: 월별 급여명세서 -->
+    <div id="slipsWrap" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+      <div class="card">
+        <div class="card-head no-print">
+          <h2 class="card-title" id="slipsTitle">2027년 1월 월별 급여명세서</h2>
+          <span id="slipsStatus" class="badge b-neutral">미확정</span>
+        </div>
+        <div class="chips no-print" id="slipStaffChips"></div>
+        <div id="slipDoc"></div>
+        <div class="slip-actions no-print" id="slipActions">
+          <button type="button" class="btn btn-soft btn-sm" id="printSlipBtn">인쇄 / PDF 저장</button>
+          <span class="card-note" id="slipActionNote"></span>
+        </div>
+        <div id="slipCopyWrap" class="copy-wrap no-print hidden">
+          <label class="card-note" for="slipCopyArea">길게 눌러 전체 복사 (또는 한 번 탭해서 전체 선택) — 카카오톡·문자로 전달하세요</label>
+          <textarea id="slipCopyArea" class="copy-area" readonly rows="10"></textarea>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- 직원 등록 / 시급 · 공제 설정 시트 -->
+<div class="overlay" id="staffOverlay" role="dialog" aria-modal="true" aria-labelledby="staffModalTitle">
+  <div class="sheet" style="max-width:440px;">
+    <div class="card-head">
+      <h3 class="card-title" id="staffModalTitle">직원 등록</h3>
+      <button type="button" class="btn btn-soft btn-sm" id="staffCloseBtn">닫기</button>
+    </div>
+    <div class="banner warn hidden" id="staffWageWarn">첫 시급 입력 필요 — 시급을 입력하고 저장해야 급여가 계산돼요.</div>
+    <div class="field">
+      <label for="smName">직원 이름</label>
+      <input type="text" id="smName" placeholder="예: 민지" maxlength="20" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="smWage">시간당 급여 (원)</label>
+      <input type="number" id="smWage" min="1000" step="100" inputmode="numeric" placeholder="예: 10700">
+      <div class="chips">
+        <button type="button" class="chip" data-quick-wage="10700">2027 최저 10,700원</button>
+        <button type="button" class="chip" data-quick-wage="11000">11,000원</button>
+        <button type="button" class="chip" data-quick-wage="12000">12,000원</button>
+      </div>
+    </div>
+    <div class="field" id="smDeductField">
+      <label>이번 달 공제 (한 가지만 선택)</label>
+      <div class="btn-group" style="flex-wrap:wrap;">
+        <label class="chk-label">
+          <input type="checkbox" class="chk" id="smDed22">
+          <span>2.2% 공제</span>
+        </label>
+        <label class="chk-label">
+          <input type="checkbox" class="chk" id="smDed4ins">
+          <span>4대보험 (약 9.4%)</span>
+        </label>
+      </div>
+    </div>
+    <button type="button" class="btn btn-key" id="smSaveBtn">시급 저장</button>
+    <div class="row-actions hidden" id="smExtraActions">
+      <button type="button" class="text-btn" id="smJumpSlipBtn">월별 급여명세서 보기 ›</button>
+      <button type="button" class="text-btn danger" id="smResetPinBtn">PIN 초기화</button>
+    </div>
+  </div>
+</div>
+
+<!-- 확인 시트 -->
+<div class="overlay" id="confirmOverlay" role="dialog" aria-modal="true">
+  <div class="sheet" style="max-width:380px;">
+    <h3 class="card-title" id="confirmTitle">확인</h3>
+    <div class="helper" id="confirmMsg"></div>
+    <div class="btn-group" style="justify-content:flex-end;">
+      <button type="button" class="btn btn-soft btn-sm" id="confirmCancel">취소</button>
+      <button type="button" class="btn btn-bad btn-sm" id="confirmOk">확인</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="/static/common.js"></script>
+<script src="/static/owner.js"></script>
+</body>
+</html>
